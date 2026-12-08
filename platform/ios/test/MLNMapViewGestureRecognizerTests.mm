@@ -10,6 +10,9 @@
 
 @interface MLNMapView (MLNMapViewGestureRecognizerTests)
 
+@property (nonatomic) UIPanGestureRecognizer *pan;
+
+- (void)handlePanGesture:(UIPanGestureRecognizer *)pan;
 - (void)handlePinchGesture:(UIPinchGestureRecognizer *)pinch;
 - (void)handleRotateGesture:(UIRotationGestureRecognizer *)rotate;
 - (void)handleDoubleTapGesture:(UITapGestureRecognizer *)doubleTap;
@@ -17,6 +20,24 @@
 - (void)handleQuickZoomGesture:(UILongPressGestureRecognizer *)quickZoom;
 - (void)handleTwoFingerDragGesture:(UIPanGestureRecognizer *)twoFingerDrag;
 
+@end
+
+// UIKit cancels an in-flight recognizer that is disabled and sends its action before
+// -setEnabled: returns.
+@interface MLNCancelOnDisablePanGestureRecognizerMock : UIPanGestureRecognizerMock
+@property (nonatomic, copy) void (^action)(UIPanGestureRecognizer *);
+@end
+
+@implementation MLNCancelOnDisablePanGestureRecognizerMock
+- (void)setEnabled:(BOOL)enabled {
+  BOOL inFlight = self.state == UIGestureRecognizerStateBegan ||
+                  self.state == UIGestureRecognizerStateChanged;
+  [super setEnabled:enabled];
+  if (!enabled && inFlight) {
+    self.state = UIGestureRecognizerStateCancelled;
+    self.action(self);
+  }
+}
 @end
 
 @interface MLNMapViewGestureRecognizerTests : XCTestCase <MLNMapViewDelegate>
@@ -30,6 +51,7 @@
 @property (nonatomic) XCTestExpectation *doubleTapExpectation;
 @property (nonatomic) XCTestExpectation *twoFingerDragExpectation;
 @property (assign) CGRect screenBounds;
+@property (nonatomic) NSMutableArray<NSNumber *> *regionDidChangeReasons;
 
 @end
 
@@ -45,6 +67,7 @@
   self.mapView = [[MLNMapView alloc] initWithFrame:self.screenBounds styleURL:styleURL];
   self.mapView.zoomLevel = 16;
   self.mapView.delegate = self;
+  self.regionDidChangeReasons = [NSMutableArray array];
 
   self.viewController = [[UIViewController alloc] init];
   self.viewController.view = [[UIView alloc] initWithFrame:self.screenBounds];
@@ -65,6 +88,37 @@
   XCTAssertEqual(mapView.style, style);
 
   [_styleLoadingExpectation fulfill];
+}
+
+- (void)mapView:(MLNMapView *)mapView
+    regionDidChangeWithReason:(MLNCameraChangeReason)reason
+                     animated:(BOOL)animated {
+  [self.regionDidChangeReasons addObject:@(reason)];
+}
+
+- (void)testDisablingScrollingMidPanEndsThePan {
+  MLNCancelOnDisablePanGestureRecognizerMock *pan =
+      [[MLNCancelOnDisablePanGestureRecognizerMock alloc] initWithTarget:nil action:nil];
+  __weak MLNMapView *weakMapView = self.mapView;
+  pan.action = ^(UIPanGestureRecognizer *recognizer) {
+    [weakMapView handlePanGesture:recognizer];
+  };
+  self.mapView.pan = pan;
+  [self.regionDidChangeReasons removeAllObjects];
+
+  pan.state = UIGestureRecognizerStateBegan;
+  [self.mapView handlePanGesture:pan];
+  pan.state = UIGestureRecognizerStateChanged;
+  [self.mapView handlePanGesture:pan];
+  self.mapView.scrollEnabled = NO;
+  XCTAssertEqualObjects(self.regionDidChangeReasons, @[ @(MLNCameraChangeReasonGesturePan) ],
+                        @"Disabling scrolling should end the pan it cancels.");
+
+  [self.mapView setCenterCoordinate:CLLocationCoordinate2DMake(10, 10) animated:NO];
+  XCTAssertEqualObjects(
+      self.regionDidChangeReasons,
+      (@[ @(MLNCameraChangeReasonGesturePan), @(MLNCameraChangeReasonProgrammatic) ]),
+      @"Later camera changes should report a region change without the pan's reason.");
 }
 
 - (void)testHandlePinchGestureContentInset {
