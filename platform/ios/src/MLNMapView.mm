@@ -3111,11 +3111,13 @@ static void *windowScreenContext = &windowScreenContext;
 
 - (void)setZoomEnabled:(BOOL)zoomEnabled {
   MLNLogDebug(@"Setting zoomEnabled: %@", MLNStringFromBOOL(zoomEnabled));
-  _zoomEnabled = zoomEnabled;
+  // Disabling a recognizer mid-gesture makes UIKit deliver its cancel synchronously. Update the
+  // recognizers first so the handler still sees the gesture type enabled and ends the gesture.
   self.pinch.enabled = zoomEnabled;
   self.doubleTap.enabled = zoomEnabled;
   self.quickZoom.enabled = zoomEnabled;
   self.twoFingerTap.enabled = zoomEnabled;
+  _zoomEnabled = zoomEnabled;
 }
 
 - (void)setQuickZoomReversed:(BOOL)quickZoomReversed {
@@ -3125,20 +3127,23 @@ static void *windowScreenContext = &windowScreenContext;
 
 - (void)setScrollEnabled:(BOOL)scrollEnabled {
   MLNLogDebug(@"Setting scrollEnabled: %@", MLNStringFromBOOL(scrollEnabled));
-  _scrollEnabled = scrollEnabled;
+  // See -setZoomEnabled:.
   self.pan.enabled = scrollEnabled;
+  _scrollEnabled = scrollEnabled;
 }
 
 - (void)setRotateEnabled:(BOOL)rotateEnabled {
   MLNLogDebug(@"Setting rotateEnabled: %@", MLNStringFromBOOL(rotateEnabled));
-  _rotateEnabled = rotateEnabled;
+  // See -setZoomEnabled:.
   self.rotate.enabled = rotateEnabled;
+  _rotateEnabled = rotateEnabled;
 }
 
 - (void)setPitchEnabled:(BOOL)pitchEnabled {
   MLNLogDebug(@"Setting pitchEnabled: %@", MLNStringFromBOOL(pitchEnabled));
-  _pitchEnabled = pitchEnabled;
+  // See -setZoomEnabled:.
   self.twoFingerDrag.enabled = pitchEnabled;
+  _pitchEnabled = pitchEnabled;
 }
 
 - (void)setShowsScale:(BOOL)showsScale {
