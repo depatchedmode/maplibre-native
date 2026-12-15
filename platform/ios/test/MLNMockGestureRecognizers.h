@@ -1,13 +1,27 @@
 
 #import <UIKit/UIKit.h>
 
-@interface UIPinchGestureRecognizerMock : UIPinchGestureRecognizer
+NS_ASSUME_NONNULL_BEGIN
+
+/// A recognizer whose state a test sets.
+@protocol MLNMockContinuousGestureRecognizer <NSObject>
+@property (nonatomic, readwrite) UIGestureRecognizerState state;
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+/// Called after `enabled` is set. UIKit cancels a gesture in progress when its recognizer is
+/// disabled.
+@property (nonatomic, copy, nullable) void (^enabledDidChange)(void);
+@end
+
+@interface UIPinchGestureRecognizerMock
+    : UIPinchGestureRecognizer <MLNMockContinuousGestureRecognizer>
 @property (nonatomic, readwrite) CGFloat velocity;
 @property (nonatomic) CGPoint locationInViewOverride;
 @property (nonatomic, readwrite) UIGestureRecognizerState state;
 @end
 
-@interface UIRotationGestureRecognizerMock : UIRotationGestureRecognizer
+@interface UIRotationGestureRecognizerMock
+    : UIRotationGestureRecognizer <MLNMockContinuousGestureRecognizer>
+@property (nonatomic, readwrite) CGFloat velocity;
 @property (nonatomic, readwrite) UIGestureRecognizerState state;
 @end
 
@@ -16,14 +30,18 @@
 @property (assign) CGPoint mockTappedPoint;
 @end
 
-@interface UILongPressGestureRecognizerMock : UILongPressGestureRecognizer
+@interface UILongPressGestureRecognizerMock
+    : UILongPressGestureRecognizer <MLNMockContinuousGestureRecognizer>
 @property (nonatomic, readwrite) UIGestureRecognizerState state;
 @property (assign) CGPoint mockTappedPoint;
 @end
 
-@interface UIPanGestureRecognizerMock : UIPanGestureRecognizer
+@interface UIPanGestureRecognizerMock : UIPanGestureRecognizer <MLNMockContinuousGestureRecognizer>
 @property (nonatomic, readwrite) UIGestureRecognizerState state;
+@property (nonatomic) CGPoint velocity;
 @property (assign) CGPoint firstFingerPoint;
 @property (assign) CGPoint secondFingerPoint;
 @property (nonatomic, readwrite) NSUInteger numberOfTouches;
 @end
+
+NS_ASSUME_NONNULL_END
