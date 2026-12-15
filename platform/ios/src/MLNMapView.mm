@@ -486,6 +486,12 @@ public:
   CLLocationDegrees _pendingLongitude;
 
   NSInteger _changeDelimiterSuppressionDepth;
+  /// Whether each continuous gesture has called -notifyGestureDidBegin and not yet ended. The
+  /// rotation gesture uses isRotating.
+  BOOL _isPanning;
+  BOOL _isPinching;
+  BOOL _isQuickZooming;
+  BOOL _isTwoFingerDragging;
 
   /// Center of the pinch gesture on the previous iteration of the gesture.
   CGPoint _previousPinchCenterPoint;
@@ -2193,7 +2199,12 @@ public:
 }
 
 - (void)handlePanGesture:(UIPanGestureRecognizer *)pan {
-  if (!self.isScrollEnabled) return;
+  // A gesture that began runs until it ends, even if its type is disabled meanwhile. Disabling the
+  // type disables the recognizer, and UIKit cancels the gesture: from the setter, or, if the setter
+  // runs inside one of the recognizer's actions, once that action returns. Any action that starts
+  // while the type is disabled ends the gesture, without deceleration.
+  BOOL isTypeEnabled = self.isScrollEnabled;
+  if (!isTypeEnabled && !_isPanning) return;
 
   [self cancelTransitions];
 
@@ -2205,7 +2216,8 @@ public:
     self.userTrackingMode = MLNUserTrackingModeNone;
 
     [self notifyGestureDidBegin];
-  } else if (pan.state == UIGestureRecognizerStateChanged) {
+    _isPanning = YES;
+  } else if (pan.state == UIGestureRecognizerStateChanged && isTypeEnabled) {
     CGPoint delta = [pan translationInView:pan.view];
     MLNMapCamera *toCamera = [self cameraByPanningWithTranslation:delta panGesture:pan];
 
@@ -2226,9 +2238,10 @@ public:
 
     [self cameraIsChanging];
   } else if (pan.state == UIGestureRecognizerStateEnded ||
-             pan.state == UIGestureRecognizerStateCancelled) {
+             pan.state == UIGestureRecognizerStateCancelled || !isTypeEnabled) {
+    _isPanning = NO;
     CGPoint velocity = [pan velocityInView:pan.view];
-    if (self.decelerationRate == MLNMapViewDecelerationRateImmediate ||
+    if (!self.isScrollEnabled || self.decelerationRate == MLNMapViewDecelerationRateImmediate ||
         sqrtf(velocity.x * velocity.x + velocity.y * velocity.y) < 100) {
       // Not enough velocity to overcome friction
       velocity = CGPointZero;
@@ -2260,7 +2273,9 @@ public:
 }
 
 - (void)handlePinchGesture:(UIPinchGestureRecognizer *)pinch {
-  if (!self.isZoomEnabled) return;
+  // See -handlePanGesture:.
+  BOOL isTypeEnabled = self.isZoomEnabled;
+  if (!isTypeEnabled && !_isPinching) return;
 
   [self cancelTransitions];
 
@@ -2281,7 +2296,8 @@ public:
       self.isZooming = YES;
     }
     [self notifyGestureDidBegin];
-  } else if (pinch.state == UIGestureRecognizerStateChanged) {
+    _isPinching = YES;
+  } else if (pinch.state == UIGestureRecognizerStateChanged && isTypeEnabled) {
     // Zoom limiting happens at the core level.
     CGFloat newScale = self.scale * pinch.scale;
     double newZoom = log2(newScale);
@@ -2306,9 +2322,10 @@ public:
     }
     [self cameraIsChanging];
   } else if (pinch.state == UIGestureRecognizerStateEnded ||
-             pinch.state == UIGestureRecognizerStateCancelled) {
+             pinch.state == UIGestureRecognizerStateCancelled || !isTypeEnabled) {
+    _isPinching = NO;
     CGFloat velocity = pinch.velocity;
-    if (isnan(velocity)) {
+    if (isnan(velocity) || !self.isZoomEnabled) {
       // UIPinchGestureRecognizer sometimes returns NaN for the velocity
       velocity = 0;
     }
@@ -2356,7 +2373,13 @@ public:
 }
 
 - (void)handleRotateGesture:(UIRotationGestureRecognizer *)rotate {
-  if (!self.isRotateEnabled) return;
+  BOOL isTypeEnabled = self.isRotateEnabled;
+  if (!isTypeEnabled) {
+    // See -handlePanGesture:. Forget any rotation under the threshold, which has not begun, so that
+    // the next rotation must reach the whole threshold.
+    self.rotationBeforeThresholdMet = 0;
+    if (!self.isRotating) return;
+  }
 
   [self cancelTransitions];
 
@@ -2395,7 +2418,7 @@ public:
     self.shouldTriggerHapticFeedbackForCompass = NO;
     [self notifyGestureDidBegin];
   }
-  if (rotate.state == UIGestureRecognizerStateChanged) {
+  if (rotate.state == UIGestureRecognizerStateChanged && isTypeEnabled) {
     CGFloat newDegrees = MLNDegreesFromRadians(self.angle + rotate.rotation) * -1;
 
     // constrain to +/-30 degrees when merely rotating like Apple does
@@ -2428,7 +2451,7 @@ public:
       self.shouldTriggerHapticFeedbackForCompass = YES;
     }
   } else if ((rotate.state == UIGestureRecognizerStateEnded ||
-              rotate.state == UIGestureRecognizerStateCancelled)) {
+              rotate.state == UIGestureRecognizerStateCancelled || !isTypeEnabled)) {
     self.rotationBeforeThresholdMet = 0;
     if (!self.isRotating) {
       return;
@@ -2437,7 +2460,8 @@ public:
 
     CGFloat velocity = rotate.velocity;
     CGFloat decelerationRate = self.decelerationRate;
-    if (decelerationRate != MLNMapViewDecelerationRateImmediate && fabs(velocity) > 3) {
+    if (self.isRotateEnabled && decelerationRate != MLNMapViewDecelerationRateImmediate &&
+        fabs(velocity) > 3) {
       CGFloat radians = self.angle + rotate.rotation;
       CGFloat newRadians = radians + velocity * decelerationRate * 0.1;
       CGFloat newDegrees = MLNDegreesFromRadians(newRadians) * -1;
@@ -2616,7 +2640,9 @@ public:
 }
 
 - (void)handleQuickZoomGesture:(UILongPressGestureRecognizer *)quickZoom {
-  if (!self.isZoomEnabled) return;
+  // See -handlePanGesture:.
+  BOOL isTypeEnabled = self.isZoomEnabled;
+  if (!isTypeEnabled && !_isQuickZooming) return;
 
   [self cancelTransitions];
 
@@ -2628,7 +2654,8 @@ public:
     self.quickZoomStart = [quickZoom locationInView:quickZoom.view].y;
 
     [self notifyGestureDidBegin];
-  } else if (quickZoom.state == UIGestureRecognizerStateChanged) {
+    _isQuickZooming = YES;
+  } else if (quickZoom.state == UIGestureRecognizerStateChanged && isTypeEnabled) {
     CGFloat distance = [quickZoom locationInView:quickZoom.view].y - self.quickZoomStart;
 
     if (self.isQuickZoomReversed) distance = -distance;
@@ -2650,14 +2677,17 @@ public:
 
     [self cameraIsChanging];
   } else if (quickZoom.state == UIGestureRecognizerStateEnded ||
-             quickZoom.state == UIGestureRecognizerStateCancelled) {
+             quickZoom.state == UIGestureRecognizerStateCancelled || !isTypeEnabled) {
+    _isQuickZooming = NO;
     [self notifyGestureDidEndWithDrift:NO];
     [self unrotateIfNeededForGesture];
   }
 }
 
 - (void)handleTwoFingerDragGesture:(UIPanGestureRecognizer *)twoFingerDrag {
-  if (!self.isPitchEnabled) return;
+  // See -handlePanGesture:.
+  BOOL isTypeEnabled = self.isPitchEnabled;
+  if (!isTypeEnabled && !_isTwoFingerDragging) return;
 
   [self cancelTransitions];
 
@@ -2675,10 +2705,12 @@ public:
     self.dragGestureMiddlePoint = CGPointMake(midPoint.x, midPoint.y - 1);
     initialPitch = *self.mbglMap.getCameraOptions().pitch;
     [self notifyGestureDidBegin];
+    _isTwoFingerDragging = YES;
   }
 
-  if (twoFingerDrag.state == UIGestureRecognizerStateBegan ||
-      twoFingerDrag.state == UIGestureRecognizerStateChanged) {
+  if ((twoFingerDrag.state == UIGestureRecognizerStateBegan ||
+       twoFingerDrag.state == UIGestureRecognizerStateChanged) &&
+      isTypeEnabled) {
     if (twoFingerDrag.numberOfTouches != 2) {
       twoFingerDrag.state = UIGestureRecognizerStateEnded;
       return;
@@ -2715,7 +2747,8 @@ public:
     }
 
   } else if (twoFingerDrag.state == UIGestureRecognizerStateEnded ||
-             twoFingerDrag.state == UIGestureRecognizerStateCancelled) {
+             twoFingerDrag.state == UIGestureRecognizerStateCancelled || !isTypeEnabled) {
+    _isTwoFingerDragging = NO;
     [self notifyGestureDidEndWithDrift:NO];
     [self unrotateIfNeededForGesture];
     self.dragGestureMiddlePoint = CGPointZero;
@@ -3108,10 +3141,13 @@ static void *windowScreenContext = &windowScreenContext;
 - (void)setZoomEnabled:(BOOL)zoomEnabled {
   MLNLogDebug(@"Setting zoomEnabled: %@", MLNStringFromBOOL(zoomEnabled));
   _zoomEnabled = zoomEnabled;
-  self.pinch.enabled = zoomEnabled;
-  self.doubleTap.enabled = zoomEnabled;
-  self.quickZoom.enabled = zoomEnabled;
-  self.twoFingerTap.enabled = zoomEnabled;
+  for (UIGestureRecognizer *recognizer in
+       @[ self.pinch, self.doubleTap, self.quickZoom, self.twoFingerTap ]) {
+    // Disabling a recognizer can cancel its gesture at once, and a target of the cancellation can
+    // set this property again. That call has updated every recognizer, so leave them as it did.
+    if (_zoomEnabled != zoomEnabled) return;
+    recognizer.enabled = zoomEnabled;
+  }
 }
 
 - (void)setQuickZoomReversed:(BOOL)quickZoomReversed {
