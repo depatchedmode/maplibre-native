@@ -2252,6 +2252,8 @@ public:
             self.mbglMap.moveBy({offset.x, offset.y},
                                 MLNDurationFromTimeInterval(self.decelerationRate));
         }
+      } else {
+        drift = NO;
       }
     }
 
@@ -2458,11 +2460,11 @@ public:
                     animations:^{
                       [weakSelf unrotateIfNeededForGesture];
                     }];
+        return;
       }
-    } else {
-      [self notifyGestureDidEndWithDrift:NO];
-      [self unrotateIfNeededForGesture];
     }
+    [self notifyGestureDidEndWithDrift:NO];
+    [self unrotateIfNeededForGesture];
   }
 }
 
