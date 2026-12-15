@@ -3139,13 +3139,16 @@ static void *windowScreenContext = &windowScreenContext;
 - (void)setZoomEnabled:(BOOL)zoomEnabled {
   MLNLogDebug(@"Setting zoomEnabled: %@", MLNStringFromBOOL(zoomEnabled));
   _zoomEnabled = zoomEnabled;
-  for (UIGestureRecognizer *recognizer in
-       @[ self.pinch, self.doubleTap, self.quickZoom, self.twoFingerTap ]) {
-    // Disabling a recognizer can cancel its gesture at once, and a callback of that cancellation
-    // can set this property again. That call has set every recognizer, so leave them as it did.
-    if (_zoomEnabled != zoomEnabled) return;
-    recognizer.enabled = zoomEnabled;
-  }
+  // Disabling a recognizer can cancel its gesture at once, and a callback of that cancellation
+  // can set this property again. That call has set every recognizer, so leave them as it did.
+  // The recognizers are nil until the view is set up, so set each one separately.
+  self.pinch.enabled = zoomEnabled;
+  if (_zoomEnabled != zoomEnabled) return;
+  self.doubleTap.enabled = zoomEnabled;
+  if (_zoomEnabled != zoomEnabled) return;
+  self.quickZoom.enabled = zoomEnabled;
+  if (_zoomEnabled != zoomEnabled) return;
+  self.twoFingerTap.enabled = zoomEnabled;
 }
 
 - (void)setQuickZoomReversed:(BOOL)quickZoomReversed {

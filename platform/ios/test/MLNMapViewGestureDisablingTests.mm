@@ -65,7 +65,9 @@ static NSString *MLNTestEvent(NSString *kind, MLNCameraChangeReason reason) {
   NSMutableArray<NSString *> *present = [NSMutableArray array];
   for (NSUInteger i = 0; i < names.count; i++) {
     if (reason & bits[i]) [present addObject:names[i]];
+    reason &= ~bits[i];
   }
+  if (reason) [present addObject:[NSString stringWithFormat:@"0x%lx", (unsigned long)reason]];
   return [NSString stringWithFormat:@"%@ %@", kind, [present componentsJoinedByString:@"|"]];
 }
 
@@ -253,6 +255,26 @@ static __weak MLNMapViewGestureDisablingTests *MLNTestCurrent;
     XCTAssertTrue([[self.mapView valueForKey:key] isEnabled], @"%@", key);
   }
   [self assertGestureStillWorks:MLNTestGesturePinch context:@"enabled again"];
+}
+
+/// A map view decoded from a storyboard has no recognizers until -awakeFromNib, and Interface
+/// Builder can set allowsZooming before then.
+- (void)testSettingZoomEnabledBeforeTheRecognizersExist {
+  NSError *error;
+  NSData *data = [NSKeyedArchiver archivedDataWithRootObject:[[UIView alloc] init]
+                                       requiringSecureCoding:NO
+                                                       error:&error];
+  XCTAssertNotNil(data, @"%@", error);
+  NSKeyedUnarchiver *coder = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:&error];
+  XCTAssertNotNil(coder, @"%@", error);
+  coder.requiresSecureCoding = NO;
+  [coder setClass:MLNMapView.class forClassName:@"UIView"];
+  MLNMapView *mapView = [coder decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+  [coder finishDecoding];
+  XCTAssertNil([mapView valueForKey:@"pinch"]);
+
+  XCTAssertNoThrow(mapView.zoomEnabled = NO);
+  XCTAssertFalse(mapView.zoomEnabled);
 }
 
 - (void)testDisablingZoomingMidPinchSnapsToNorth {
