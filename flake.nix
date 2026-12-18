@@ -2,9 +2,13 @@
   description = "Development environments for MapLibre Native";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # Node.js 26.15.1 fixes CVE-2026-143945 (JSON.parse memory corruption) but has
+  # not reached nixos-unstable yet. Take Node from the nixpkgs commit that ships it;
+  # drop this input once nixpkgs above has nodejs_26 >= 26.15.1.
+  inputs.nixpkgs-node.url = "github:NixOS/nixpkgs/611f667e3964bf6fb3bd7f1e7e92051155cbb303";
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, nixpkgs-node, ... }:
     let
       inherit (nixpkgs) lib;
 
@@ -30,6 +34,7 @@
         let
           # Same version as the clang-format hook in .pre-commit-config.yaml.
           llvm = pkgs.llvmPackages_20;
+          inherit (nixpkgs-node.legacyPackages.${pkgs.stdenv.hostPlatform.system}) nodejs_26;
 
           linux = pkgs.mkShell.override { inherit (llvm) stdenv; } {
             packages = with pkgs; [
